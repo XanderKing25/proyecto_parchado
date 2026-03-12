@@ -175,7 +175,11 @@ def bot():
         if mi_sala and salas[mi_sala]["estado"] == "LOBBY":
             sala = salas[mi_sala]
             sala["estado"] = "APUESTAS"
-            roles = IDENTIDADES_POSIBLES[:]
+
+            if len(sala["lista_circular"]) == 2:
+                roles = ["red_joker", "black_joker"]
+            else:
+                roles = IDENTIDADES_POSIBLES[:]
             random.shuffle(roles)
 
             for j in sala["lista_circular"]:
@@ -237,7 +241,13 @@ def bot():
                 except:
                     msg.body("Sintaxis requerida: !apostar [cantidad]")
                     return str(respuesta)
-            else:
+
+                if monto < sala["apuesta_maxima"]:
+                    msg.body(
+                        f"Apuesta denegada. La apuesta actual es de {sala['apuesta_maxima']}. Debes usar !igualar o !retirarse."
+                    )
+                    return str(respuesta)
+            else:  # !igualar
                 monto = sala["apuesta_maxima"]
 
             if monto > jugadores[remitente]["suerte"]:
@@ -246,7 +256,7 @@ def bot():
                 socketio.start_background_task(
                     notificar_privado,
                     remitente,
-                    "Has entrado en Muerte Súbita. Suerte drenada por completo.",
+                    "Has entrado en Muerte Súbita. Suerte drenada por completo, pero te mantienes en la ronda.",
                 )
 
             jugadores[remitente]["suerte"] -= monto
@@ -484,17 +494,29 @@ def bot():
                 )
 
                 pozo = sala["pozo_acumulado"]
-                impuesto = int(pozo * 0.20)
-                neto = pozo - impuesto
 
-                if ganador_id:
-                    jugadores[ganador_id]["suerte"] += neto
-                for j in jokers:
-                    jugadores[j]["suerte"] += int(impuesto / 2)
+                # Si solo hay 2 jugadores (1vs1), no hay impuesto para Jokers porque todos son Jokers.
+                # El ganador se lleva todo el pozo intacto.
+                if len(sala["lista_circular"]) <= 2:
+                    impuesto = 0
+                    neto = pozo
+                    if ganador_id:
+                        jugadores[ganador_id]["suerte"] += neto
+                        msg.body(
+                            f"✅ CONSENSO ALCANZADO (1vs1). {ganador_nom} demuestra superioridad y se lleva el pozo de {pozo}. Ronda terminada."
+                        )
+                else:
+                    impuesto = int(pozo * 0.20)
+                    neto = pozo - impuesto
 
-                msg.body(
-                    f"✅ CONSENSO ALCANZADO. {ganador_nom} recibe el pozo. Parásitos alimentados. Ronda terminada."
-                )
+                    if ganador_id:
+                        jugadores[ganador_id]["suerte"] += neto
+                    for j in jokers:
+                        jugadores[j]["suerte"] += int(impuesto / len(jokers))
+
+                    msg.body(
+                        f"✅ CONSENSO ALCANZADO. {ganador_nom} recibe el pozo. Parásitos alimentados. Ronda terminada."
+                    )
             else:
                 for j in jokers:
                     jugadores[j]["suerte"] = 0
@@ -563,6 +585,18 @@ def bot():
             listado += "\nPara entrar: !unirsala [Nombre]"
             msg.body(listado)
 
+    elif comando == "!jugadores":
+        mi_sala = jugadores[remitente]["sala"]
+        if not mi_sala:
+            msg.body("No te encuentras en ninguna sala.")
+        else:
+            sala = salas[mi_sala]
+            nombres = [jugadores[j]["nombre"] for j in sala["lista_circular"]]
+            msg.body(
+                f"Sujetos en la sala '{mi_sala}':\n"
+                + "\n".join(f"- {n}" for n in nombres)
+            )
+
     elif comando == "!mispuntos":
         msg.body(f"Suerte confidencial: {jugadores[remitente]['suerte']} unidades.")
 
@@ -580,7 +614,8 @@ def bot():
             "• !unirme [Nombre] -> Registrar firma vital.\n"
             "• !crearsala [Nombre] -> Inicializar mesa.\n"
             "• !unirsala [Nombre] -> Ocupar asiento.\n"
-            "• !salas -> Ver salas.\n\n"
+            "• !salas -> Ver salas.\n"
+            "• !jugadores -> Ver sujetos en la sala.\n\n"
             "[ECONOMÍA DE GUERRA]\n"
             "• !apostar [Cifra] -> Arriesgar suerte.\n"
             "• !igualar -> Pagar cuota máxima.\n"
