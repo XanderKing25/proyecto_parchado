@@ -1,45 +1,45 @@
 import heapq
 import random
 import os
-from flask import Flask, request, send_from_directory
+from flask import Flask, request
 from twilio.twiml.messaging_response import MessagingResponse
 from twilio.rest import Client
-from flask_socketio import SocketIO, emit
+from flask_socketio import SocketIO
 
 app = Flask(__name__)
 socketio = SocketIO(app, cors_allowed_origins="*")
 
 # --- CREDENCIALES DEL SISTEMA ---
-# Reemplace "TU_URL_NGROK_AQUI" por su enlace actual (ej: https://a1b2c3d4.ngrok-free.app)
-TWILIO_ACCOUNT_SID = os.environ.get("TWILIO_ACCOUNT_SID", "AC_TU_SID")
-TWILIO_AUTH_TOKEN = os.environ.get("TWILIO_AUTH_TOKEN", "TU_TOKEN")
+# INSTRUCCIÓN CRÍTICA: Reemplace estos valores con los de su consola de Twilio
+TWILIO_ACCOUNT_SID = os.environ.get(
+    "TWILIO_ACCOUNT_SID", "AC_REEMPLACE_ESTO_CON_SU_SID_REAL"
+)
+TWILIO_AUTH_TOKEN = os.environ.get(
+    "TWILIO_AUTH_TOKEN", "REEMPLACE_ESTO_CON_SU_TOKEN_REAL"
+)
 TWILIO_PHONE_NUMBER = os.environ.get("TWILIO_PHONE_NUMBER", "whatsapp:+14155238886")
-NGROK_URL = os.environ.get("NGROK_URL", "https://fe74-201-221-178-9.ngrok-free.app/bot")
+
+# URL base de su túnel actual (solo para logs o futuros webhooks)
+NGROK_URL = os.environ.get("NGROK_URL", "https://TU_URL_NGROK_AQUI.ngrok-free.app")
 twilio_client = Client(TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN)
 
-# --- RUTA ABSOLUTA VISUAL (Windows) ---
-RUTA_ABSOLUTA_CARTAS = r"C:\Users\ruben\OneDrive\Desktop\proyecto_parchado\img\Playing Cards\Playing Cards\PNG-cards-1.3"
+# --- BASE DE DATOS VISUAL (GITHUB RAW) ---
+CARTAS_URLS = {
+    "king_of_hearts2": "https://raw.githubusercontent.com/XanderKing25/proyecto_parchado/main/img/Playing%20Cards/Playing%20Cards/PNG-cards-1.3/king_of_hearts2.png",
+    "queen_of_diamonds2": "https://raw.githubusercontent.com/XanderKing25/proyecto_parchado/main/img/Playing%20Cards/Playing%20Cards/PNG-cards-1.3/queen_of_diamonds2.png",
+    "ace_of_spades2": "https://raw.githubusercontent.com/XanderKing25/proyecto_parchado/main/img/Playing%20Cards/Playing%20Cards/PNG-cards-1.3/ace_of_spades2.png",
+    "ace_of_hearts": "https://raw.githubusercontent.com/XanderKing25/proyecto_parchado/main/img/Playing%20Cards/Playing%20Cards/PNG-cards-1.3/ace_of_hearts.png",
+    "ace_of_diamonds": "https://raw.githubusercontent.com/XanderKing25/proyecto_parchado/main/img/Playing%20Cards/Playing%20Cards/PNG-cards-1.3/ace_of_diamonds.png",
+    "ace_of_clubs": "https://raw.githubusercontent.com/XanderKing25/proyecto_parchado/main/img/Playing%20Cards/Playing%20Cards/PNG-cards-1.3/ace_of_clubs.png",
+    "red_joker": "https://raw.githubusercontent.com/XanderKing25/proyecto_parchado/main/img/Playing%20Cards/Playing%20Cards/PNG-cards-1.3/red_joker.png",
+    "black_joker": "https://raw.githubusercontent.com/XanderKing25/proyecto_parchado/main/img/Playing%20Cards/Playing%20Cards/PNG-cards-1.3/black_joker.png",
+}
+
+IDENTIDADES_POSIBLES = list(CARTAS_URLS.keys())
 
 # --- BASE DE DATOS EN MEMORIA ---
 jugadores = {}
 salas = {}
-IDENTIDADES_POSIBLES = [
-    "king_of_hearts2",
-    "queen_of_diamonds2",
-    "ace_of_spades2",
-    "ace_of_hearts",
-    "ace_of_diamonds",
-    "ace_of_clubs",
-    "red_joker",
-    "black_joker",
-]
-
-
-# --- ENRUTADOR DE IMÁGENES ---
-@app.route("/img/<path:filename>")
-def serve_image(filename):
-    """Exposición de archivos clasificados al exterior."""
-    return send_from_directory(RUTA_ABSOLUTA_CARTAS, filename)
 
 
 # --- FUNCIONES DE SOPORTE ---
@@ -48,7 +48,6 @@ def notificar_privado(numero, mensaje, url_imagen=None):
     try:
         if url_imagen:
             try:
-                # Intento primario: Texto + Imagen
                 twilio_client.messages.create(
                     body=mensaje,
                     from_=TWILIO_PHONE_NUMBER,
@@ -56,11 +55,10 @@ def notificar_privado(numero, mensaje, url_imagen=None):
                     media_url=[url_imagen],
                 )
             except Exception as e:
-                # Intento secundario: Solo texto si Ngrok/Twilio fallan al cargar la imagen
                 print(f"Falla visual interceptada: {e}")
                 twilio_client.messages.create(
                     body=mensaje
-                    + f"\n\n[Fallo visual de servidor. Enlace de carta corrupto: {url_imagen}]",
+                    + f"\n\n[Fallo visual de red. Enlace crudo: {url_imagen}]",
                     from_=TWILIO_PHONE_NUMBER,
                     to=numero,
                 )
@@ -185,18 +183,18 @@ def bot():
                 jugadores[j]["identidad"] = roles.pop() if roles else "default"
 
                 ident_nombre = jugadores[j]["identidad"]
-                url_img = f"{NGROK_URL}/img/{ident_nombre}.png"
+                url_img = CARTAS_URLS[
+                    ident_nombre
+                ]  # Extracción directa desde GitHub Raw
                 texto_carta = f"🃏 IDENTIDAD ASIGNADA 🃏\nSuerte inicial: 1000\nVariable: {ident_nombre}.\nProteja su pantalla."
 
                 if j == remitente:
                     # Inyección Síncrona Directa para el Anfitrión
                     texto_host = f"Niebla de Guerra desplegada.\n\n{texto_carta}\n\n⚠️ ES TU TURNO (T-0) ⚠️\nOpciones de riesgo: !apostar [monto], !igualar, !retirarse"
                     msg.body(texto_host)
-                    msg.media(
-                        url_img
-                    )  # <- Esta es la orden que incrusta la imagen directamente
+                    msg.media(url_img)
                 else:
-                    # Transmisión paralela con archivo multimedia adjunto para los demás
+                    # Transmisión paralela a los demás sujetos
                     socketio.start_background_task(
                         notificar_privado, j, texto_carta, url_img
                     )
@@ -263,14 +261,22 @@ def bot():
     # 4. SISTEMA DE COMBATE (DUELO Y CONTRAATAQUE)
     elif comando == "!duelo":
         mi_sala = jugadores[remitente]["sala"]
+        if not mi_sala:
+            return str(respuesta)
         sala = salas[mi_sala]
 
-        if remitente != sala["lista_circular"][sala["puntero_turno"]]:
+        # RESTRICCIÓN DE POBLACIÓN
+        if len(sala["lista_circular"]) <= 2:
+            msg.body(
+                "Protocolo ofensivo bloqueado. En escenarios 1vs1 el robo de identidad está deshabilitado. Solo la asfixia económica decidirá al ganador."
+            )
+        elif remitente != sala["lista_circular"][sala["puntero_turno"]]:
             msg.body("Acción ofensiva denegada. Espere su turno.")
         elif jugadores[remitente]["ha_atacado"]:
             msg.body("Munición agotada para este ciclo.")
         elif len(argumentos) < 2:
             msg.body("Sintaxis: !duelo [nombre_objetivo] [nombre_carta]")
+        # ... (el resto del bloque !duelo continúa igual a partir del else)
         else:
             obj_nom = argumentos[0]
             carta_adiv = argumentos[1]
@@ -342,23 +348,34 @@ def bot():
     # 5. TRIBUNAL DE PURGA
     elif comando == "!acusar":
         mi_sala = jugadores[remitente]["sala"]
+        if not mi_sala:
+            return str(respuesta)
         sala = salas[mi_sala]
-        obj_id = next(
-            (
-                n
-                for n in sala["lista_circular"]
-                if jugadores[n]["nombre"].lower() == arg_completo
-            ),
-            None,
-        )
 
-        if obj_id:
-            sala["estado"] = "JUICIO"
-            sala["candidato"] = obj_id
-            sala["votantes"] = {}
+        # RESTRICCIÓN DE POBLACIÓN (1vs1)
+        if len(sala["lista_circular"]) <= 2:
             msg.body(
-                f"⚖️ TRIBUNAL CONVOCADO contra {jugadores[obj_id]['nombre']}.\nLa mesa debe dictar sentencia obligatoria: !votar si / !votar no."
+                "Tribunal denegado. La purga requiere un mínimo de 3 firmas vitales para formar quórum. En un 1vs1, no hay jurado posible."
             )
+        else:
+            obj_id = next(
+                (
+                    n
+                    for n in sala["lista_circular"]
+                    if jugadores[n]["nombre"].lower() == arg_completo
+                ),
+                None,
+            )
+
+            if obj_id:
+                sala["estado"] = "JUICIO"
+                sala["candidato"] = obj_id
+                sala["votantes"] = {}
+                msg.body(
+                    f"⚖️ TRIBUNAL CONVOCADO contra {jugadores[obj_id]['nombre']}.\nLa mesa debe dictar sentencia obligatoria: !votar si / !votar no."
+                )
+            else:
+                msg.body("Objetivo no detectado en el radar de la sala.")
 
     elif (
         comando == "!votar"
@@ -421,6 +438,7 @@ def bot():
                                 jugadores[v_id]["suerte"] * 0.1
                             )
 
+            # Restauramos la economía una vez dictada la sentencia
             sala["estado"] = "APUESTAS"
             sala["votantes"] = {}
             sala["candidato"] = None
@@ -490,7 +508,61 @@ def bot():
             sala["apuesta_maxima"] = 0
             sala["estado"] = "LOBBY"
 
+            # --- PROTOCOLO DE EXTERMINIO (Garbage Collector) ---
+            eliminados = []
+            sobrevivientes = []
+
+            for j in sala["lista_circular"]:
+                if jugadores[j]["suerte"] <= 0:
+                    jugadores[j]["estado_vital"] = "Eliminado"
+                    jugadores[j]["sala"] = None  # Se le expulsa físicamente de la mesa
+                    eliminados.append(j)
+                else:
+                    sobrevivientes.append(j)
+
+            # Actualizamos la mesa solo con los que siguen vivos
+            sala["lista_circular"] = sobrevivientes
+
+            # 1. Notificar a los cadáveres
+            for e in eliminados:
+                socketio.start_background_task(
+                    notificar_privado,
+                    e,
+                    "💀 PROTOCOLO DE EXTERMINIO EJECUTADO.\nSignos vitales (Suerte): 0.\nHas sido purgado del sistema y expulsado de la sala permanentemente.",
+                )
+
+            # 2. Notificar a los sobrevivientes sobre las bajas
+            if eliminados and sobrevivientes:
+                for s in sobrevivientes:
+                    socketio.start_background_task(
+                        notificar_privado,
+                        s,
+                        f"⚠️ REPORTE DE BAJAS: {len(eliminados)} sujeto(s) han perdido toda su suerte y fueron erradicados de la mesa.",
+                    )
+
     # 7. UTILERÍA
+    elif comando in ["!salas", "!mesas"]:
+        if not salas:
+            msg.body(
+                "📡 Radar vacío. No hay salas operativas en el servidor.\nInicie una con: !crearsala [Nombre]"
+            )
+        else:
+            listado = "📋 DIRECTORIO DE SALAS 📋\n\n"
+            for nombre, datos in salas.items():
+                cantidad = len(datos["lista_circular"])
+                estado = datos["estado"]
+
+                # Indicador visual según el estado
+                if estado == "LOBBY":
+                    listado += f"🟢 {nombre} | Sujetos: {cantidad} | {estado}\n"
+                else:
+                    listado += (
+                        f"🔴 {nombre} | Sujetos: {cantidad} | {estado} (Cerrada)\n"
+                    )
+
+            listado += "\nPara entrar: !unirsala [Nombre]"
+            msg.body(listado)
+
     elif comando == "!mispuntos":
         msg.body(f"Suerte confidencial: {jugadores[remitente]['suerte']} unidades.")
 
@@ -507,7 +579,8 @@ def bot():
             "[SISTEMA BASE]\n"
             "• !unirme [Nombre] -> Registrar firma vital.\n"
             "• !crearsala [Nombre] -> Inicializar mesa.\n"
-            "• !unirsala [Nombre] -> Ocupar asiento.\n\n"
+            "• !unirsala [Nombre] -> Ocupar asiento.\n"
+            "• !salas -> Ver salas.\n\n"
             "[ECONOMÍA DE GUERRA]\n"
             "• !apostar [Cifra] -> Arriesgar suerte.\n"
             "• !igualar -> Pagar cuota máxima.\n"
